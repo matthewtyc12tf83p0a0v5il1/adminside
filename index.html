@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MASTER ADMIN PANEL</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #2c0e3a; display: flex; justify-content: center; padding: 20px; }
+        .card { background: white; padding: 30px; border-radius: 12px; width: 100%; max-width: 800px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); border: 5px solid #6f42c1; }
+        .hidden { display: none !important; }
+        
+        /* Inputs */
+        input, textarea { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; }
+        textarea { height: 200px; resize: none; }
+        
+        /* Buttons */
+        button { padding: 10px 15px; border-radius: 6px; border: none; cursor: pointer; font-weight: 600; margin-top: 5px; }
+        .btn-admin { background: #6f42c1; color: white; width: 100%; padding: 15px; font-size: 16px; }
+        .btn-green { background: #28a745; color: white; width: 100%; padding: 12px; margin-top: 10px; }
+        .btn-red { background: #dc3545; color: white; }
+        
+        .user-row { display: flex; justify-content: space-between; align-items: center; background: #f8f0ff; padding: 10px; margin-bottom: 5px; border: 1px solid #ddd; }
+        .edit-area { background: #eee; padding: 15px; border-radius: 8px; margin-top: 20px; border: 2px solid #ccc; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2 style="color:#6f42c1; text-align:center;">🛡️ SECRET ADMIN PANEL</h2>
+    
+    <div id="auth-section">
+        <p>Please login with Admin Email (matthewtyc11@gmail.com)</p>
+        <input type="email" id="email" placeholder="Email">
+        <input type="password" id="password" placeholder="Password">
+        <button id="btn-login" class="btn-admin">LOGIN TO ADMIN</button>
+    </div>
+
+    <div id="admin-section" class="hidden">
+        <p>Logged in as: <strong>matthewtyc11@gmail.com</strong></p>
+        <button id="btn-load-all" class="btn-admin">SCAN DATABASE FOR USERS</button>
+        <div id="admin-list" style="margin-top:20px; max-height: 300px; overflow-y: auto;"></div>
+
+        <div id="editor-area" class="edit-area hidden">
+            <h3>✏️ Editing User: <span id="current-editing-user" style="color:#6f42c1;">...</span></h3>
+            <input id="doc-title" placeholder="Title">
+            <textarea id="note-editor" placeholder="Content"></textarea>
+            <button id="btn-save-changes" class="btn-green">💾 SAVE CHANGES TO USER FILE</button>
+        </div>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { getFirestore, doc, deleteDoc, updateDoc, getDocs, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyACnC5jlmAzfAFikwAxLgIKpf5lWn7r4_k",
+        authDomain: "save-4cb6e.firebaseapp.com",
+        projectId: "save-4cb6e",
+        storageBucket: "save-4cb6e.firebasestorage.app",
+        messagingSenderId: "881357903306",
+        appId: "1:881357903306:web:f930af59d6cd26f6dd2b33"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const ADMIN_EMAIL = "matthewtyc11@gmail.com";
+
+    const adminList = document.getElementById('admin-list');
+    const titleInput = document.getElementById('doc-title');
+    const editor = document.getElementById('note-editor');
+    const editorArea = document.getElementById('editor-area');
+    const currentLabel = document.getElementById('current-editing-user');
+    
+    // Track which user ID we are currently editing
+    let currentEditingDocId = null;
+
+    document.getElementById('btn-login').addEventListener('click', async () => {
+        try { await signInWithEmailAndPassword(auth, document.getElementById('email').value, document.getElementById('password').value); }
+        catch(e) { alert(e.message); }
+    });
+
+    onAuthStateChanged(auth, (user) => {
+        if(user && user.email === ADMIN_EMAIL) {
+            document.getElementById('auth-section').classList.add('hidden');
+            document.getElementById('admin-section').classList.remove('hidden');
+        }
+    });
+
+    document.getElementById('btn-load-all').addEventListener('click', async () => {
+        adminList.innerHTML = "Scanning...";
+        editorArea.classList.add('hidden'); // Hide editor when reloading list
+        
+        try {
+            const querySnapshot = await getDocs(collection(db, "user_docs"));
+            adminList.innerHTML = "";
+            
+            if(querySnapshot.empty) { adminList.innerHTML = "No users found."; return; }
+
+            querySnapshot.forEach((docSnap) => {
+                const data = docSnap.data();
+                const row = document.createElement('div');
+                row.className = "user-row";
+                
+                // Show Email if available
+                const label = data.ownerEmail ? data.ownerEmail : docSnap.id;
+
+                row.innerHTML = `<div><strong>${label}</strong><br><small>${data.title || 'Untitled'}</small></div>`;
+                
+                const btnDiv = document.createElement('div');
+                
+                // --- VIEW / EDIT BUTTON ---
+                const btnEdit = document.createElement('button');
+                btnEdit.innerText = "Edit";
+                btnEdit.onclick = () => { 
+                    // 1. Show the editor area
+                    editorArea.classList.remove('hidden');
+                    // 2. Load data into inputs
+                    titleInput.value = data.title || "";
+                    editor.value = data.content || "";
+                    // 3. Set tracking variables
+                    currentLabel.innerText = label;
+                    currentEditingDocId = docSnap.id;
+                    // 4. Scroll to editor
+                    editorArea.scrollIntoView({behavior: "smooth"});
+                };
+                
+                // --- DELETE BUTTON ---
+                const btnDel = document.createElement('button');
+                btnDel.innerText = "DELETE";
+                btnDel.className = "btn-red";
+                btnDel.style.marginLeft = "5px";
+                btnDel.onclick = async () => {
+                    if(confirm("PERMANENTLY DELETE " + label + "?")) {
+                        await deleteDoc(doc(db, "user_docs", docSnap.id));
+                        row.remove();
+                        editorArea.classList.add('hidden'); // Hide editor if we deleted the user
+                    }
+                };
+
+                btnDiv.appendChild(btnEdit);
+                btnDiv.appendChild(btnDel);
+                row.appendChild(btnDiv);
+                adminList.appendChild(row);
+            });
+        } catch(e) { alert("Access Denied. Are you logged in as " + ADMIN_EMAIL + "?"); }
+    });
+
+    // --- SAVE CHANGES BUTTON LOGIC ---
+    document.getElementById('btn-save-changes').addEventListener('click', async () => {
+        if(!currentEditingDocId) return;
+        
+        const newTitle = titleInput.value;
+        const newContent = editor.value;
+
+        try {
+            await updateDoc(doc(db, "user_docs", currentEditingDocId), {
+                title: newTitle,
+                content: newContent,
+                // Optional: You could add 'adminLastEdited: serverTimestamp()' here if you wanted to track it
+            });
+            alert("✅ Successfully updated user file!");
+        } catch(e) {
+            alert("Error saving: " + e.message);
+        }
+    });
+</script>
+</body>
+</html>
